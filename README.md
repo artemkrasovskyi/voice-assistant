@@ -66,12 +66,22 @@ cleared only after success, so a repeated "yes" afterward can't submit
 a second order (the tool reports the cart is empty instead), and a
 failure keeps the cart and customer data available to retry.
 
+## Phase 6 scope
+
+Phase 6 hardens the order-status conversation flow: recognizing order
+numbers in `ORD-###` form and normalizing safe variants (lowercase
+`ord-101`, spaced `ORD 101`, or embedded in a sentence). Incomplete or
+ambiguous numbers are not guessed — the agent asks the user to repeat
+them instead of calling the status tool. All status answers (including
+"not found") come only from `get_order_status` results.
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
 - `app/tools.py` — stable import path re-exporting the mock API functions for agent tool-calling.
 - `app/menu_lookup.py` — deterministic item-name-to-id resolution grounded in `fake_api.py` (Phase 3).
-- `app/agent_tools.py` — stateless LiveKit function-calling tools (menu, item details, order status, item-name resolution).
+- `app/order_lookup.py` — deterministic `ORD-###` order-id recognition/normalization (Phase 6).
+- `app/agent_tools.py` — stateless LiveKit function-calling tools (menu, item details, order status, item-name/order-id resolution).
 - `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4/5).
 - `app/cart_tools.py` — LiveKit function-calling tools bound to one session's cart (add/change/remove/summarize/create order).
 - `app/config.py` — loads `.env` via `python-dotenv` for runtime configuration.
@@ -80,6 +90,7 @@ failure keeps the cart and customer data available to retry.
 - `scripts/verify_menu_flow.py` — standalone script that exercises the Phase 3 menu/item-detail data flow (categories, name resolution, price/availability) without LiveKit/OpenAI.
 - `scripts/verify_cart_flow.py` — standalone script that exercises the Phase 4 cart operations and order-creation guards without LiveKit/OpenAI.
 - `scripts/verify_checkout_flow.py` — standalone script that exercises the Phase 5 checkout handoff (confirmation, grounded result, no duplicate order) without LiveKit/OpenAI.
+- `scripts/verify_order_status_flow.py` — standalone script that exercises the Phase 6 order-id recognition and status grounding without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -157,7 +168,19 @@ items/quantities and customer data and reports the returned
 `order_id`/`total`/`estimated_minutes`, and a repeated confirmation
 after success does not create a duplicate order.
 
-## Run the voice agent (Phase 5)
+Then run the Phase 6 order-status-flow check:
+
+```bash
+python scripts/verify_order_status_flow.py
+```
+
+This verifies order-id normalization (`ORD-101`, `ord-101`, `ORD 101`,
+and ids embedded in a sentence all normalize to `ORD-101`; incomplete
+or non-matching numbers return no id), that both fixture orders
+(`ORD-101`/`ORD-102`) report their real status/items/total, and that
+`ORD-999` reports the returned error without inventing a status.
+
+## Run the voice agent (Phase 6)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -192,7 +215,10 @@ To manually verify the voice dialogue and tool calling:
 6. **Order status:** ask for the status of `ORD-101` or `ORD-102`.
    Confirm the agent answers with the returned status, items, and total.
    Then ask about a made-up order id and confirm it reports "not found"
-   without inventing a status.
+   without inventing a status. Ask for status with no order number and
+   confirm it asks for one. Try spoken variants like "ord 101" or
+   "ORD сто один" and confirm it either normalizes correctly or, for
+   the unclear one, asks you to repeat the number instead of guessing.
 7. **Cart — add/change/remove:** add "Маргарита", then add it again and
    confirm the agent says quantity 2, not two separate lines. Add a
    second item (e.g. a Coca-Cola). Ask to change the pizza quantity,

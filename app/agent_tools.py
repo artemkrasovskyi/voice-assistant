@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from app import tools as fake_api_tools
 from app.menu_lookup import resolve_item_id
+from app.order_lookup import normalize_order_id
 
 
 class OrderItemInput(BaseModel):
@@ -90,11 +91,30 @@ async def create_order(
 
 
 @function_tool
+async def find_order_id(text: str) -> dict[str, Any]:
+    """Recognize and normalize a spoken or typed order number to `ORD-###` form.
+
+    Call this before the order status tool whenever the order number is
+    not already in exact `ORD-###` form (e.g. lowercase, spaced, or
+    embedded in a sentence). Does not guess incomplete or ambiguous
+    numbers — if it fails, ask the user to repeat the order number.
+
+    Args:
+        text: The user's utterance or order number as given (e.g. "ord 101").
+    """
+    order_id = normalize_order_id(text)
+    if order_id is None:
+        return {"success": False, "error": "Не вдалося розпізнати номер замовлення"}
+    return {"success": True, "order_id": order_id}
+
+
+@function_tool
 async def get_order_status(order_id: str) -> dict[str, Any]:
     """Return the status, items, and total for an existing order.
 
     Args:
-        order_id: The order id to look up.
+        order_id: The order id to look up, in `ORD-###` form as returned
+            by the order id recognition tool.
     """
     return fake_api_tools.get_order_status(order_id)
 
@@ -102,4 +122,10 @@ async def get_order_status(order_id: str) -> dict[str, Any]:
 # Registered directly on the agent; cart operations and cart-bound
 # order creation are added per-session by `app/agent.py` via
 # `app.cart_tools.build_cart_tools`.
-STATIC_AGENT_TOOLS = [get_menu, find_menu_item_id, get_item_details, get_order_status]
+STATIC_AGENT_TOOLS = [
+    get_menu,
+    find_menu_item_id,
+    get_item_details,
+    find_order_id,
+    get_order_status,
+]
