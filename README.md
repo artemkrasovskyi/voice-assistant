@@ -55,19 +55,31 @@ phone, and delivery address are all recorded, and the agent has
 summarized the *current* cart (any change after summarizing requires a
 fresh summary and confirmation before `create_order` can succeed).
 
+## Phase 5 scope
+
+Phase 5 completes the checkout handoff on top of the Phase 4 cart:
+collecting customer name/phone/address, summarizing the cart and
+customer data, requiring a clear confirmation of that exact summary
+before calling `create_order`, and reporting the grounded result. A
+rejected or corrected summary does not create an order; the cart is
+cleared only after success, so a repeated "yes" afterward can't submit
+a second order (the tool reports the cart is empty instead), and a
+failure keeps the cart and customer data available to retry.
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
 - `app/tools.py` — stable import path re-exporting the mock API functions for agent tool-calling.
 - `app/menu_lookup.py` — deterministic item-name-to-id resolution grounded in `fake_api.py` (Phase 3).
 - `app/agent_tools.py` — stateless LiveKit function-calling tools (menu, item details, order status, item-name resolution).
-- `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4).
+- `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4/5).
 - `app/cart_tools.py` — LiveKit function-calling tools bound to one session's cart (add/change/remove/summarize/create order).
 - `app/config.py` — loads `.env` via `python-dotenv` for runtime configuration.
 - `app/agent.py` — LiveKit worker/agent entrypoint; builds a fresh `Cart` and registers all tools per session.
 - `scripts/verify_mock_tools.py` — standalone script that exercises the mock tools and their tool wrappers without LiveKit/OpenAI.
 - `scripts/verify_menu_flow.py` — standalone script that exercises the Phase 3 menu/item-detail data flow (categories, name resolution, price/availability) without LiveKit/OpenAI.
 - `scripts/verify_cart_flow.py` — standalone script that exercises the Phase 4 cart operations and order-creation guards without LiveKit/OpenAI.
+- `scripts/verify_checkout_flow.py` — standalone script that exercises the Phase 5 checkout handoff (confirmation, grounded result, no duplicate order) without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -131,7 +143,21 @@ are rejected and never stored, and that `create_order` is blocked
 until the cart and customer data are complete and freshly summarized
 (and that changing the cart after a summary requires a new one).
 
-## Run the voice agent (Phase 4)
+Then run the Phase 5 checkout-flow check:
+
+```bash
+python scripts/verify_checkout_flow.py
+```
+
+This verifies the full checkout handoff: empty cart and missing
+name/phone/address block checkout individually, a cart or customer
+data change after summarizing invalidates the pending confirmation, a
+confirmed checkout calls `create_order` with exactly the current cart
+items/quantities and customer data and reports the returned
+`order_id`/`total`/`estimated_minutes`, and a repeated confirmation
+after success does not create a duplicate order.
+
+## Run the voice agent (Phase 5)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -181,3 +207,11 @@ To manually verify the voice dialogue and tool calling:
    confirm. Then, as a stricter check, ask it to add one more item
    right after it summarizes but before you confirm — confirm it
    re-summarizes and asks again rather than creating the stale order.
+10. **Checkout confirmation and result:** when the agent gives the
+    final summary, say something that rejects it (e.g. "ні, зачекай")
+    and confirm it does not create an order and asks what to change.
+    Then confirm normally and check the spoken response uses exactly
+    the returned order id, total, and estimated time. Say a follow-up
+    "так, підтверджую" again afterward and confirm it does *not* create
+    a second order (the cart is now empty, so it should ask what to
+    add instead).
