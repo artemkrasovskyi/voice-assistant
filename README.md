@@ -33,14 +33,26 @@ tool results, collect item/quantity, name, phone, and address before
 ordering, and summarize the order for confirmation before calling
 `create_order`.
 
+## Phase 3 scope
+
+Phase 3 hardens the menu and item-details conversation flow: reliable
+handling of full-menu and category requests ("покажи меню", "покажи
+піцу/напої/десерти"), resolving spoken item names to menu item ids
+before looking up details, and answering price/availability follow-ups
+("скільки коштує?", "є в наявності?") about the last discussed item.
+The agent asks a short Ukrainian clarification whenever a category or
+item can't be resolved instead of inventing data.
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
 - `app/tools.py` — stable import path re-exporting the mock API functions for agent tool-calling.
-- `app/agent_tools.py` — LiveKit function-calling tool wrappers around `app/tools.py` (Phase 2).
+- `app/menu_lookup.py` — deterministic item-name-to-id resolution grounded in `fake_api.py` (Phase 3).
+- `app/agent_tools.py` — LiveKit function-calling tool wrappers around `app/tools.py` and `app/menu_lookup.py`.
 - `app/config.py` — loads `.env` via `python-dotenv` for runtime configuration.
-- `app/agent.py` — LiveKit worker/agent entrypoint with tool calling registered (Phase 2).
+- `app/agent.py` — LiveKit worker/agent entrypoint with tool calling registered.
 - `scripts/verify_mock_tools.py` — standalone script that exercises the mock tools and their tool wrappers without LiveKit/OpenAI.
+- `scripts/verify_menu_flow.py` — standalone script that exercises the Phase 3 menu/item-detail data flow (categories, name resolution, price/availability) without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -79,7 +91,19 @@ through the `app/agent_tools.py` wrappers (menu, item details, order
 status, order creation, including failure cases), and asserts the
 wrapper output matches `fake_api.py` exactly.
 
-## Run the voice agent (Phase 2)
+Then run the Phase 3 menu-flow check:
+
+```bash
+python scripts/verify_menu_flow.py
+```
+
+This verifies the full menu, each category (including Ukrainian
+aliases), item-name resolution ("Маргарита" -> `pz1`, unknown names
+fail to resolve), and that price/availability data needed for
+follow-up answers (e.g. the unavailable "Гавайська") is grounded in
+`fake_api.py`.
+
+## Run the voice agent (Phase 3)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -98,15 +122,24 @@ To manually verify the voice dialogue and tool calling:
    [LiveKit Agents Playground](https://agents-playground.livekit.io/) or
    any LiveKit client, using your `LIVEKIT_URL`/API credentials to mint a
    room token).
-3. **Menu lookup:** ask for the full menu, then for a specific category
-   (e.g. "покажи піци"). Confirm the items/prices match `fake_api.py`.
-4. **Item details:** ask what is in a specific pizza. Confirm the agent
-   calls the item details tool and answers with its description/size.
-5. **Order status:** ask for the status of `ORD-101` or `ORD-102`.
+3. **Menu lookup:** say "покажи меню" for the full menu, then "покажи
+   піцу", "покажи напої", "покажи десерти" for each category. Confirm
+   items/prices match `fake_api.py` and the answer has no ids, JSON, or
+   Markdown. Ask for a made-up category and confirm it asks a short
+   clarification instead of inventing items.
+4. **Item composition:** ask "що входить у Маргариту?". Confirm the
+   agent resolves the name to `pz1` and answers with its description.
+   Ask about a made-up dish name and confirm it asks a clarification.
+5. **Price/availability follow-up:** after asking about "Маргарита",
+   ask the short follow-up "скільки коштує?" and then "є в наявності?"
+   without repeating the name — confirm it answers about "Маргарита"
+   using its price (189) and availability. Then ask about "Гавайська"
+   and confirm the agent says it's currently unavailable.
+6. **Order status:** ask for the status of `ORD-101` or `ORD-102`.
    Confirm the agent answers with the returned status, items, and total.
    Then ask about a made-up order id and confirm it reports "not found"
    without inventing a status.
-6. **Order creation:** order one or more items, providing name, phone,
+7. **Order creation:** order one or more items, providing name, phone,
    and delivery address when asked. Confirm the agent summarizes the
    order and asks for confirmation *before* calling the create-order
    tool, and only creates the order after you confirm.

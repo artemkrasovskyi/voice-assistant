@@ -15,6 +15,7 @@ from livekit.agents import function_tool
 from pydantic import BaseModel
 
 from app import tools as fake_api_tools
+from app.menu_lookup import resolve_item_id
 
 
 class OrderItemInput(BaseModel):
@@ -31,6 +32,22 @@ async def get_menu(category: str | None = None) -> list[dict[str, Any]]:
             Omit to return the full menu.
     """
     return fake_api_tools.get_menu(category)
+
+
+@function_tool
+async def find_menu_item_id(name: str) -> dict[str, Any]:
+    """Resolve a spoken menu item name to its menu item id.
+
+    Call this before the item details tool whenever you only have an
+    item name (e.g. from the user), not an id from a prior menu result.
+
+    Args:
+        name: The menu item name as spoken by the user (e.g. "Маргарита").
+    """
+    item_id = resolve_item_id(name)
+    if item_id is None:
+        return {"success": False, "error": "Позицію не знайдено"}
+    return {"success": True, "item_id": item_id}
 
 
 @function_tool
@@ -76,4 +93,4 @@ async def get_order_status(order_id: str) -> dict[str, Any]:
     return fake_api_tools.get_order_status(order_id)
 
 
-AGENT_TOOLS = [get_menu, get_item_details, create_order, get_order_status]
+AGENT_TOOLS = [get_menu, find_menu_item_id, get_item_details, create_order, get_order_status]
