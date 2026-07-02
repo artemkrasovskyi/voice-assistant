@@ -75,12 +75,25 @@ ambiguous numbers are not guessed — the agent asks the user to repeat
 them instead of calling the status tool. All status answers (including
 "not found") come only from `get_order_status` results.
 
+## Phase 7 scope
+
+Phase 7 adds cross-flow conversation polish on top of the earlier
+phases: the menu tool now returns at most 4 items per call (with a
+`has_more`/`next_offset` flag) so long menus are chunked instead of
+read out in full; clarifications ask only for the field that's
+actually missing, never repeating already-known data; and the system
+prompt adds explicit rules for handling interruptions (respond to the
+newest intent, keep collected state), changed decisions (update
+cart/customer data and require a fresh confirmation), and cancellation
+(never call `create_order`). No `fake_api.py` or guard-logic changes.
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
 - `app/tools.py` — stable import path re-exporting the mock API functions for agent tool-calling.
 - `app/menu_lookup.py` — deterministic item-name-to-id resolution grounded in `fake_api.py` (Phase 3).
 - `app/order_lookup.py` — deterministic `ORD-###` order-id recognition/normalization (Phase 6).
+- `app/pagination.py` — pure chunking helper used to cap long tool results per turn (Phase 7).
 - `app/agent_tools.py` — stateless LiveKit function-calling tools (menu, item details, order status, item-name/order-id resolution).
 - `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4/5).
 - `app/cart_tools.py` — LiveKit function-calling tools bound to one session's cart (add/change/remove/summarize/create order).
@@ -91,6 +104,7 @@ them instead of calling the status tool. All status answers (including
 - `scripts/verify_cart_flow.py` — standalone script that exercises the Phase 4 cart operations and order-creation guards without LiveKit/OpenAI.
 - `scripts/verify_checkout_flow.py` — standalone script that exercises the Phase 5 checkout handoff (confirmation, grounded result, no duplicate order) without LiveKit/OpenAI.
 - `scripts/verify_order_status_flow.py` — standalone script that exercises the Phase 6 order-id recognition and status grounding without LiveKit/OpenAI.
+- `scripts/verify_conversation_polish.py` — standalone script that exercises the Phase 7 menu pagination, minimal-clarification, and prompt-policy checks without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -180,7 +194,21 @@ or non-matching numbers return no id), that both fixture orders
 (`ORD-101`/`ORD-102`) report their real status/items/total, and that
 `ORD-999` reports the returned error without inventing a status.
 
-## Run the voice agent (Phase 6)
+Then run the Phase 7 conversation-polish check:
+
+```bash
+python scripts/verify_conversation_polish.py
+```
+
+This verifies the `paginate()` chunking helper, that the menu tool
+never returns more than 4 items per call and reports `has_more`/
+`next_offset` correctly, that a small category fits on one page, that
+`Cart.missing_requirements()` reports only the field that's actually
+missing (not fields already known), and that the system prompt
+documents the required style/no-repeat/interruption/cancellation
+rules.
+
+## Run the voice agent (Phase 7)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -241,3 +269,20 @@ To manually verify the voice dialogue and tool calling:
     "так, підтверджую" again afterward and confirm it does *not* create
     a second order (the cart is now empty, so it should ask what to
     add instead).
+11. **Chunked full menu:** ask "покажи меню" and confirm it names only
+    a handful of items (not all 10) and offers to continue or narrow to
+    a category, instead of reading everything at once.
+12. **Minimal clarification:** give your name and phone, then ask to
+    checkout — confirm it asks only for the delivery address, not your
+    name or phone again.
+13. **Interruption:** while the agent is listing the menu or asking for
+    checkout info, interrupt with an unrelated request (e.g. "додай
+    Пепероні в кошик" or "яка ціна на Тірамісу?") and confirm it drops
+    the current listing/prompt and handles the new request, without
+    losing any cart/customer data already collected.
+14. **Changed decision / cancellation:** after confirming a checkout
+    summary is being asked for, change your mind about an item or say
+    you don't want to order anymore — confirm the agent updates the
+    cart/asks for a fresh confirmation, or acknowledges the
+    cancellation, and never calls the create-order tool for the
+    abandoned order.

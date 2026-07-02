@@ -29,28 +29,29 @@ from app.menu_lookup import resolve_item_id
 
 
 async def check_full_menu() -> None:
-    menu = await tool_get_menu()
-    assert menu, "expected a non-empty full menu"
-    assert all({"id", "name", "price", "available", "category"} <= item.keys() for item in menu)
-    print(f"[menu] full menu has {len(menu)} item(s)")
+    page = await tool_get_menu()
+    assert page["total_count"] > 0, "expected a non-empty full menu"
+    assert page["items"], "expected a non-empty first page"
+    assert all({"id", "name", "price", "available", "category"} <= item.keys() for item in page["items"])
+    print(f"[menu] full menu has {page['total_count']} item(s), first page has {len(page['items'])}")
 
 
 async def check_categories() -> None:
     for category, expected_min in (("pizza", 4), ("drinks", 3), ("desserts", 2)):
-        items = await tool_get_menu(category=category)
-        assert len(items) >= expected_min, f"expected >= {expected_min} {category} item(s)"
-        assert all(item["category"] == category for item in items)
-        print(f"[menu:{category}] {len(items)} item(s)")
+        page = await tool_get_menu(category=category)
+        assert page["total_count"] >= expected_min, f"expected >= {expected_min} {category} item(s)"
+        assert all(item["category"] == category for item in page["items"])
+        print(f"[menu:{category}] {page['total_count']} item(s), page has {len(page['items'])}")
 
     # Ukrainian spoken category aliases, as accepted by fake_api._CATEGORY_ALIASES.
     for alias, category in (("піци", "pizza"), ("напої", "drinks"), ("десерти", "desserts")):
-        items = await tool_get_menu(category=alias)
-        assert items, f"expected alias '{alias}' to resolve to category '{category}'"
-        assert all(item["category"] == category for item in items)
+        page = await tool_get_menu(category=alias)
+        assert page["items"], f"expected alias '{alias}' to resolve to category '{category}'"
+        assert all(item["category"] == category for item in page["items"])
     print("[menu] Ukrainian category aliases (піци/напої/десерти) resolve correctly")
 
     unknown = await tool_get_menu(category="суші")
-    assert unknown == [], "expected an unknown category to return no items"
+    assert unknown["items"] == [] and unknown["total_count"] == 0, "expected an unknown category to return no items"
     print("[menu] unknown category returns no items (triggers clarification)")
 
 

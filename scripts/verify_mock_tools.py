@@ -36,13 +36,14 @@ def check_grounded_reexports() -> None:
 
 
 async def check_tool_wrappers() -> None:
-    category_menu = await tool_get_menu(category="pizza")
-    assert category_menu == get_menu("pizza"), "category menu wrapper diverged from fake_api"
+    category_page = await tool_get_menu(category="pizza")
+    category_menu = category_page["items"]
+    assert category_menu == get_menu("pizza")[: len(category_menu)], "category menu wrapper diverged from fake_api"
     assert category_menu, "expected at least one pizza in the menu"
-    print(f"[menu] {len(category_menu)} pizza item(s), e.g. {category_menu[0]['name']} — {category_menu[0]['price']}")
+    print(f"[menu] {len(category_menu)} pizza item(s) on page 1, e.g. {category_menu[0]['name']} — {category_menu[0]['price']}")
 
-    full_menu = await tool_get_menu()
-    assert full_menu == get_menu(), "full menu wrapper diverged from fake_api"
+    full_page = await tool_get_menu()
+    assert full_page["total_count"] == len(get_menu()), "full menu wrapper diverged from fake_api"
 
     details = await tool_get_item_details(item_id="pz1")
     assert details["success"], details

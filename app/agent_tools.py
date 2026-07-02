@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from app import tools as fake_api_tools
 from app.menu_lookup import resolve_item_id
 from app.order_lookup import normalize_order_id
+from app.pagination import paginate
 
 
 class OrderItemInput(BaseModel):
@@ -31,14 +32,19 @@ class OrderItemInput(BaseModel):
 
 
 @function_tool
-async def get_menu(category: str | None = None) -> list[dict[str, Any]]:
-    """Return the restaurant menu, optionally filtered by category.
+async def get_menu(category: str | None = None, offset: int = 0) -> dict[str, Any]:
+    """Return a page of the restaurant menu, optionally filtered by category.
+
+    Returns at most 4 items per call to keep voice answers short. If
+    `has_more` is true, only call again with `offset=next_offset` when
+    the user explicitly asks to hear more.
 
     Args:
         category: Optional menu category (e.g. pizza, drinks, desserts).
             Omit to return the full menu.
+        offset: Pagination offset; 0 for the first page.
     """
-    return fake_api_tools.get_menu(category)
+    return paginate(fake_api_tools.get_menu(category), offset=offset)
 
 
 @function_tool
