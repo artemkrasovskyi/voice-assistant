@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "tz-py"
 version = "0.1.0"
 description = "Pizza restaurant voice agent (LiveKit Agents + OpenAI Realtime API)"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "livekit-agents>=0.12",
     "livekit-plugins-openai>=0.10",
