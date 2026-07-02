@@ -87,6 +87,20 @@ newest intent, keep collected state), changed decisions (update
 cart/customer data and require a fresh confirmation), and cancellation
 (never call `create_order`). No `fake_api.py` or guard-logic changes.
 
+## Phase 8 scope
+
+Phase 8 adds a resilience layer for invalid input and tool failures.
+`app/tool_safety.py` wraps the menu, item-detail, order-status, and
+create-order tool bodies so an unexpected exception is logged locally
+and turned into a short grounded Ukrainian recovery message instead of
+crashing the tool call or exposing internals — cart/checkout state is
+never lost. `Cart.set_customer_info` now rejects blank/whitespace-only
+phone or address values instead of storing them as valid. Malformed
+order ids, unknown categories/dishes, and unavailable items already
+failed safely from earlier phases; this phase adds explicit coverage
+and prompt guidance so menu/status lookups during an active order
+never disturb the cart or already-collected checkout data.
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
@@ -94,8 +108,9 @@ cart/customer data and require a fresh confirmation), and cancellation
 - `app/menu_lookup.py` — deterministic item-name-to-id resolution grounded in `fake_api.py` (Phase 3).
 - `app/order_lookup.py` — deterministic `ORD-###` order-id recognition/normalization (Phase 6).
 - `app/pagination.py` — pure chunking helper used to cap long tool results per turn (Phase 7).
+- `app/tool_safety.py` — exception boundary for tool bodies: catches unexpected errors, logs them, and returns a grounded recovery message (Phase 8).
 - `app/agent_tools.py` — stateless LiveKit function-calling tools (menu, item details, order status, item-name/order-id resolution).
-- `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4/5).
+- `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4/5), with blank-field rejection (Phase 8).
 - `app/cart_tools.py` — LiveKit function-calling tools bound to one session's cart (add/change/remove/summarize/create order).
 - `app/config.py` — loads `.env` via `python-dotenv` for runtime configuration.
 - `app/agent.py` — LiveKit worker/agent entrypoint; builds a fresh `Cart` and registers all tools per session.
@@ -105,6 +120,7 @@ cart/customer data and require a fresh confirmation), and cancellation
 - `scripts/verify_checkout_flow.py` — standalone script that exercises the Phase 5 checkout handoff (confirmation, grounded result, no duplicate order) without LiveKit/OpenAI.
 - `scripts/verify_order_status_flow.py` — standalone script that exercises the Phase 6 order-id recognition and status grounding without LiveKit/OpenAI.
 - `scripts/verify_conversation_polish.py` — standalone script that exercises the Phase 7 menu pagination, minimal-clarification, and prompt-policy checks without LiveKit/OpenAI.
+- `scripts/verify_error_handling.py` — standalone script that exercises the Phase 8 edge cases: unknown category/dish, unavailable items, blank fields, malformed ids, tool exceptions, and state preservation, without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -208,7 +224,25 @@ missing (not fields already known), and that the system prompt
 documents the required style/no-repeat/interruption/cancellation
 rules.
 
-## Run the voice agent (Phase 7)
+Then run the Phase 8 error-handling check:
+
+```bash
+python scripts/verify_error_handling.py
+```
+
+This verifies: an unknown category returns nothing and leaves the cart
+and checkout data untouched; an unresolved dish name fails both detail
+lookup and add-to-cart cleanly; the unavailable "Гавайська" never
+enters the cart; whitespace-only phone/address are rejected (not
+stored) and keep `create_order` blocked; malformed order ids never
+normalize; a well-formed but unknown order id reports the tool's error
+without inventing a status; simulated exceptions in the menu, order
+status, and create-order tools are caught and turned into short
+grounded errors (cart/checkout data survives a create-order exception
+for retry); and menu lookups made mid-checkout don't disturb the cart
+or already-collected customer data.
+
+## Run the voice agent (Phase 8)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -286,3 +320,20 @@ To manually verify the voice dialogue and tool calling:
     cart/asks for a fresh confirmation, or acknowledges the
     cancellation, and never calls the create-order tool for the
     abandoned order.
+15. **Unknown category/dish and unavailable item:** ask for a
+    made-up category or dish and confirm it asks a short clarification
+    without inventing anything, and that your existing cart/checkout
+    data (if any) is unaffected. Try to add "Гавайська" and confirm
+    it's rejected as unavailable and never appears in the cart.
+16. **Blank checkout field:** when asked for phone or address, respond
+    with silence/mumbling that transcribes as empty or unclear — confirm
+    the agent asks for that field again instead of proceeding with a
+    blank value.
+17. **Malformed order number:** ask for order status with a clearly
+    incomplete or garbled number (e.g. "ORD-9") and confirm it asks you
+    to repeat the number instead of guessing or calling the status tool.
+18. **Menu during checkout resumes cleanly:** partway through giving
+    your name/phone/address, ask to hear the menu again — confirm it
+    answers the menu question, then resumes by asking only for
+    whatever checkout info is still missing (not repeating what's
+    already known).

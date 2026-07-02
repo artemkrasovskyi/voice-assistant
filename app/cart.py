@@ -77,14 +77,21 @@ class Cart:
 
     def set_customer_info(
         self, *, name: str | None = None, phone: str | None = None, address: str | None = None
-    ) -> None:
-        if name is not None:
-            self.customer_name = name
-        if phone is not None:
-            self.phone = phone
-        if address is not None:
-            self.address = address
+    ) -> list[str]:
+        """Store non-blank fields. Returns the names of fields that were
+        blank/whitespace-only and thus rejected (left unset/unchanged),
+        so callers can ask the user to provide that field again."""
+        rejected = []
+        for field, value in (("customer_name", name), ("phone", phone), ("address", address)):
+            if value is None:
+                continue
+            stripped = value.strip()
+            if stripped:
+                setattr(self, field, stripped)
+            else:
+                rejected.append(field)
         self._touch()
+        return rejected
 
     def missing_requirements(self) -> list[str]:
         missing = []

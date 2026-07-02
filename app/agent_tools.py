@@ -24,6 +24,7 @@ from app import tools as fake_api_tools
 from app.menu_lookup import resolve_item_id
 from app.order_lookup import normalize_order_id
 from app.pagination import paginate
+from app.tool_safety import safe_call
 
 
 class OrderItemInput(BaseModel):
@@ -44,7 +45,10 @@ async def get_menu(category: str | None = None, offset: int = 0) -> dict[str, An
             Omit to return the full menu.
         offset: Pagination offset; 0 for the first page.
     """
-    return paginate(fake_api_tools.get_menu(category), offset=offset)
+    return safe_call(
+        lambda: paginate(fake_api_tools.get_menu(category), offset=offset),
+        "Не вдалося перевірити меню зараз",
+    )
 
 
 @function_tool
@@ -70,7 +74,10 @@ async def get_item_details(item_id: str) -> dict[str, Any]:
     Args:
         item_id: The menu item id, as returned by the menu tool.
     """
-    return fake_api_tools.get_item_details(item_id)
+    return safe_call(
+        lambda: fake_api_tools.get_item_details(item_id),
+        "Не вдалося перевірити цю позицію зараз",
+    )
 
 
 @function_tool
@@ -88,11 +95,14 @@ async def create_order(
         phone: The customer's phone number.
         address: The delivery address.
     """
-    return fake_api_tools.create_order(
-        items=[item.model_dump() for item in items],
-        customer_name=customer_name,
-        phone=phone,
-        address=address,
+    return safe_call(
+        lambda: fake_api_tools.create_order(
+            items=[item.model_dump() for item in items],
+            customer_name=customer_name,
+            phone=phone,
+            address=address,
+        ),
+        "Не вдалося оформити замовлення зараз",
     )
 
 
@@ -122,7 +132,10 @@ async def get_order_status(order_id: str) -> dict[str, Any]:
         order_id: The order id to look up, in `ORD-###` form as returned
             by the order id recognition tool.
     """
-    return fake_api_tools.get_order_status(order_id)
+    return safe_call(
+        lambda: fake_api_tools.get_order_status(order_id),
+        "Не вдалося перевірити статус зараз",
+    )
 
 
 # Registered directly on the agent; cart operations and cart-bound

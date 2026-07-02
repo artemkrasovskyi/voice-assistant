@@ -16,6 +16,7 @@ from livekit.agents import function_tool
 
 from app import tools as fake_api_tools
 from app.cart import Cart
+from app.tool_safety import safe_call
 
 
 def build_cart_tools(cart: Cart) -> list[Any]:
@@ -29,7 +30,10 @@ def build_cart_tools(cart: Cart) -> list[Any]:
         """
         if quantity < 1:
             return {"success": False, "error": "Кількість має бути додатним числом"}
-        details = fake_api_tools.get_item_details(item_id)
+        details = safe_call(
+            lambda: fake_api_tools.get_item_details(item_id),
+            "Не вдалося перевірити цю позицію зараз",
+        )
         if not details["success"]:
             return details
         if not details["available"]:
@@ -86,13 +90,16 @@ def build_cart_tools(cart: Cart) -> list[Any]:
     ) -> dict[str, Any]:
         """Record the customer's name, phone, and/or delivery address as they are provided.
 
+        Blank or whitespace-only values are rejected (not stored) and
+        listed in `rejected_blank` — ask the user for that field again.
+
         Args:
             name: Customer's name, if just provided.
             phone: Customer's phone number, if just provided.
             address: Delivery address, if just provided.
         """
-        cart.set_customer_info(name=name, phone=phone, address=address)
-        return {"success": True, "missing": cart.missing_requirements()}
+        rejected = cart.set_customer_info(name=name, phone=phone, address=address)
+        return {"success": True, "missing": cart.missing_requirements(), "rejected_blank": rejected}
 
     @function_tool
     async def create_order() -> dict[str, Any]:
@@ -110,11 +117,14 @@ def build_cart_tools(cart: Cart) -> list[Any]:
                 "success": False,
                 "error": "Кошик змінився — спершу підсумуй актуальне замовлення ще раз",
             }
-        result = fake_api_tools.create_order(
-            items=cart.to_order_items(),
-            customer_name=cart.customer_name,
-            phone=cart.phone,
-            address=cart.address,
+        result = safe_call(
+            lambda: fake_api_tools.create_order(
+                items=cart.to_order_items(),
+                customer_name=cart.customer_name,
+                phone=cart.phone,
+                address=cart.address,
+            ),
+            "Не вдалося оформити замовлення зараз",
         )
         if result["success"]:
             cart.clear()
