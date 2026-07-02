@@ -43,16 +43,31 @@ before looking up details, and answering price/availability follow-ups
 The agent asks a short Ukrainian clarification whenever a category or
 item can't be resolved instead of inventing data.
 
+## Phase 4 scope
+
+Phase 4 adds a session-scoped shopping cart between menu browsing and
+order creation. Users can add available items (with quantities),
+change or remove cart lines, and repeated adds increase quantity
+instead of duplicating lines. Unavailable items (e.g. "Гавайська") are
+rejected before entering the cart. Order creation is blocked in code —
+not just by prompt — until the cart is non-empty, customer name,
+phone, and delivery address are all recorded, and the agent has
+summarized the *current* cart (any change after summarizing requires a
+fresh summary and confirmation before `create_order` can succeed).
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
 - `app/tools.py` — stable import path re-exporting the mock API functions for agent tool-calling.
 - `app/menu_lookup.py` — deterministic item-name-to-id resolution grounded in `fake_api.py` (Phase 3).
-- `app/agent_tools.py` — LiveKit function-calling tool wrappers around `app/tools.py` and `app/menu_lookup.py`.
+- `app/agent_tools.py` — stateless LiveKit function-calling tools (menu, item details, order status, item-name resolution).
+- `app/cart.py` — session-scoped cart state: items, quantities, customer info, and the summary/confirmation guard (Phase 4).
+- `app/cart_tools.py` — LiveKit function-calling tools bound to one session's cart (add/change/remove/summarize/create order).
 - `app/config.py` — loads `.env` via `python-dotenv` for runtime configuration.
-- `app/agent.py` — LiveKit worker/agent entrypoint with tool calling registered.
+- `app/agent.py` — LiveKit worker/agent entrypoint; builds a fresh `Cart` and registers all tools per session.
 - `scripts/verify_mock_tools.py` — standalone script that exercises the mock tools and their tool wrappers without LiveKit/OpenAI.
 - `scripts/verify_menu_flow.py` — standalone script that exercises the Phase 3 menu/item-detail data flow (categories, name resolution, price/availability) without LiveKit/OpenAI.
+- `scripts/verify_cart_flow.py` — standalone script that exercises the Phase 4 cart operations and order-creation guards without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -103,7 +118,20 @@ fail to resolve), and that price/availability data needed for
 follow-up answers (e.g. the unavailable "Гавайська") is grounded in
 `fake_api.py`.
 
-## Run the voice agent (Phase 3)
+Then run the Phase 4 cart-flow check:
+
+```bash
+python scripts/verify_cart_flow.py
+```
+
+This verifies cart add/change/remove behavior (default and explicit
+quantities, repeated adds increasing quantity, multiple items,
+removing one item without affecting others), that unavailable items
+are rejected and never stored, and that `create_order` is blocked
+until the cart and customer data are complete and freshly summarized
+(and that changing the cart after a summary requires a new one).
+
+## Run the voice agent (Phase 4)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -139,7 +167,17 @@ To manually verify the voice dialogue and tool calling:
    Confirm the agent answers with the returned status, items, and total.
    Then ask about a made-up order id and confirm it reports "not found"
    without inventing a status.
-7. **Order creation:** order one or more items, providing name, phone,
-   and delivery address when asked. Confirm the agent summarizes the
-   order and asks for confirmation *before* calling the create-order
-   tool, and only creates the order after you confirm.
+7. **Cart — add/change/remove:** add "Маргарита", then add it again and
+   confirm the agent says quantity 2, not two separate lines. Add a
+   second item (e.g. a Coca-Cola). Ask to change the pizza quantity,
+   then remove the drink, and confirm the other item is unaffected.
+8. **Cart — unavailable item:** try to add "Гавайська" and confirm the
+   agent says it's unavailable and does not add it to the cart.
+9. **Order creation from cart:** with items in the cart, try to order
+   before giving your name/phone/address — confirm the agent asks for
+   whatever is missing instead of creating the order. Once all data is
+   given, confirm the agent summarizes the cart and totals *before*
+   asking for confirmation, and only creates the order after you
+   confirm. Then, as a stricter check, ask it to add one more item
+   right after it summarizes but before you confirm — confirm it
+   re-summarizes and asks again rather than creating the stale order.

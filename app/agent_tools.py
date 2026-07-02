@@ -5,6 +5,12 @@ Each tool is a thin wrapper around `app.tools` (which re-exports the
 parameter schemas for the OpenAI Realtime function-calling interface —
 menu, price, availability, order, and status data always come from
 `fake_api.py` unchanged.
+
+`create_order` here takes explicit items/customer args and is kept for
+direct testing (see `scripts/verify_mock_tools.py`); the live agent
+(see `app/agent.py`) instead registers the cart-bound `create_order`
+tool from `app/cart_tools.py`, which enforces the Phase 4 cart/
+confirmation guards before calling `fake_api.create_order`.
 """
 
 from __future__ import annotations
@@ -93,4 +99,7 @@ async def get_order_status(order_id: str) -> dict[str, Any]:
     return fake_api_tools.get_order_status(order_id)
 
 
-AGENT_TOOLS = [get_menu, find_menu_item_id, get_item_details, create_order, get_order_status]
+# Registered directly on the agent; cart operations and cart-bound
+# order creation are added per-session by `app/agent.py` via
+# `app.cart_tools.build_cart_tools`.
+STATIC_AGENT_TOOLS = [get_menu, find_menu_item_id, get_item_details, get_order_status]
