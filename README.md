@@ -56,7 +56,17 @@ python scripts/verify_checkout_flow.py      # checkout confirmation + create_ord
 python scripts/verify_order_status_flow.py  # order-id recognition + status lookup
 python scripts/verify_conversation_polish.py# menu chunking + minimal clarification
 python scripts/verify_error_handling.py     # edge cases + tool exception handling
+python scripts/verify_final_qa.py           # final QA gate: acceptance + tool-call timing
 ```
+
+`verify_final_qa.py` is the final acceptance gate: it re-checks menu,
+item-detail, and order-status grounding, and additionally proves *tool
+call timing* with spies — e.g. that `create_order` is never called
+while the cart is empty, required fields are missing, or the checkout
+hasn't been freshly confirmed, and is called **exactly once** with the
+confirmed items/name/phone/address on success; and that a malformed
+order id never reaches `get_order_status`. The other scripts remain
+useful individually for debugging a specific flow.
 
 ### 5. Run the voice agent
 
@@ -93,6 +103,29 @@ Suggested run-through for evaluating the agent by voice:
    unavailable "Гавайська", leave phone/address blank/unclear, and ask
    for the menu again mid-checkout — the agent should recover
    gracefully each time without losing your cart or collected data.
+
+## Voice smoke QA
+
+Deterministic checks (`scripts/verify_*.py`, especially
+`verify_final_qa.py`) cover business logic and tool-call timing
+without needing LiveKit/OpenAI. They cannot prove the Realtime model
+itself behaves correctly, so pair them with this manual smoke test
+before considering the agent done:
+
+1. Fill in `.env` with real `LIVEKIT_URL`/`LIVEKIT_API_KEY`/
+   `LIVEKIT_API_SECRET`/`OPENAI_API_KEY`, then run `python -m app.agent
+   dev` and join the dispatched room (see Quick start above).
+2. Run through the menu, item-details, cart/checkout, and order-status
+   scenarios from **Demo scenarios** above in a single conversation.
+3. Confirm every response is short, natural Ukrainian speech with no
+   Markdown, JSON, or raw tool/field names spoken aloud.
+4. Confirm `create_order` only ever fires once, right after you
+   explicitly confirm the final summary — never earlier, and never a
+   second time if you repeat a confirmation phrase afterward.
+
+If LiveKit/OpenAI credentials aren't available, note that explicitly
+when reporting results — the deterministic scripts above are the only
+coverage that ran.
 
 ## Supported Ukrainian commands
 
@@ -168,3 +201,4 @@ Python runtime and can be ignored (or removed later).
 - **Phase 7** — cross-flow conversation polish: menu chunking, asking only for missing info, and interruption/changed-decision handling.
 - **Phase 8** — resilience layer: tool exception handling, blank-field rejection, and state preservation across edge cases.
 - **Phase 9** — this README rewrite into a reviewer-facing quick start, demo guide, architecture overview, and mock API limitations.
+- **Phase 10** — final QA gate: `scripts/verify_final_qa.py` proves acceptance behavior and tool-call timing (e.g. `create_order` never fires early and exactly once when confirmed), plus this manual voice smoke checklist.
