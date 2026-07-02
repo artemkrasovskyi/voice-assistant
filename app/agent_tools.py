@@ -1,0 +1,79 @@
+"""LiveKit function-calling tools backed by the `fake_api.py` mock backend.
+
+Each tool is a thin wrapper around `app.tools` (which re-exports the
+`fake_api.py` functions). Wrappers only adapt naming, docstrings, and
+parameter schemas for the OpenAI Realtime function-calling interface —
+menu, price, availability, order, and status data always come from
+`fake_api.py` unchanged.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from livekit.agents import function_tool
+from pydantic import BaseModel
+
+from app import tools as fake_api_tools
+
+
+class OrderItemInput(BaseModel):
+    id: str
+    quantity: int
+
+
+@function_tool
+async def get_menu(category: str | None = None) -> list[dict[str, Any]]:
+    """Return the restaurant menu, optionally filtered by category.
+
+    Args:
+        category: Optional menu category (e.g. pizza, drinks, desserts).
+            Omit to return the full menu.
+    """
+    return fake_api_tools.get_menu(category)
+
+
+@function_tool
+async def get_item_details(item_id: str) -> dict[str, Any]:
+    """Return full details (description, size, price, availability) for a menu item.
+
+    Args:
+        item_id: The menu item id, as returned by the menu tool.
+    """
+    return fake_api_tools.get_item_details(item_id)
+
+
+@function_tool
+async def create_order(
+    items: list[OrderItemInput],
+    customer_name: str,
+    phone: str,
+    address: str,
+) -> dict[str, Any]:
+    """Create an order. Only call this after the customer has confirmed the summarized order.
+
+    Args:
+        items: Ordered menu items, each with a menu item id and quantity.
+        customer_name: The customer's name.
+        phone: The customer's phone number.
+        address: The delivery address.
+    """
+    return fake_api_tools.create_order(
+        items=[item.model_dump() for item in items],
+        customer_name=customer_name,
+        phone=phone,
+        address=address,
+    )
+
+
+@function_tool
+async def get_order_status(order_id: str) -> dict[str, Any]:
+    """Return the status, items, and total for an existing order.
+
+    Args:
+        order_id: The order id to look up.
+    """
+    return fake_api_tools.get_order_status(order_id)
+
+
+AGENT_TOOLS = [get_menu, get_item_details, create_order, get_order_status]

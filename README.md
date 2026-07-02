@@ -24,13 +24,23 @@ registered yet** — menu/order tool calling from `fake_api.py` is added
 in a later phase. This phase only verifies voice connectivity, not
 business logic.
 
+## Phase 2 scope
+
+Phase 2 wires the mock API into the voice agent as function-calling
+tools: menu lookup, item details, order status, and order creation.
+The agent's Ukrainian system prompt requires it to answer only from
+tool results, collect item/quantity, name, phone, and address before
+ordering, and summarize the order for confirmation before calling
+`create_order`.
+
 ## Project layout
 
 - `fake_api.py` — mock backend (menu, orders) used as the source of truth for tool data.
 - `app/tools.py` — stable import path re-exporting the mock API functions for agent tool-calling.
+- `app/agent_tools.py` — LiveKit function-calling tool wrappers around `app/tools.py` (Phase 2).
 - `app/config.py` — loads `.env` via `python-dotenv` for runtime configuration.
-- `app/agent.py` — minimal LiveKit worker/agent entrypoint (Phase 1), no tools registered.
-- `scripts/verify_mock_tools.py` — standalone script that exercises the mock tools without LiveKit/OpenAI.
+- `app/agent.py` — LiveKit worker/agent entrypoint with tool calling registered (Phase 2).
+- `scripts/verify_mock_tools.py` — standalone script that exercises the mock tools and their tool wrappers without LiveKit/OpenAI.
 
 ## Local setup
 
@@ -64,10 +74,12 @@ Run the standalone check (no LiveKit/OpenAI credentials required):
 python scripts/verify_mock_tools.py
 ```
 
-This calls a menu function and an order function from `fake_api.py` via
-`app/tools.py` and prints their results.
+This calls the mock API functions from `fake_api.py` directly and
+through the `app/agent_tools.py` wrappers (menu, item details, order
+status, order creation, including failure cases), and asserts the
+wrapper output matches `fake_api.py` exactly.
 
-## Run the minimal voice agent (Phase 1)
+## Run the voice agent (Phase 2)
 
 Requires real `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, and
 `OPENAI_API_KEY` values in `.env` (see `.env.example`). Missing
@@ -79,14 +91,22 @@ Start the worker in dev mode:
 python -m app.agent dev
 ```
 
-To manually verify the voice dialogue:
+To manually verify the voice dialogue and tool calling:
 
 1. Start the worker as above and leave it running.
 2. Join the LiveKit room the worker is dispatched to (e.g. with the
    [LiveKit Agents Playground](https://agents-playground.livekit.io/) or
    any LiveKit client, using your `LIVEKIT_URL`/API credentials to mint a
    room token).
-3. Speak a simple greeting or question. The agent should respond by
-   voice through the OpenAI Realtime model.
-4. Confirm the exchange works with no tool/function calls — Phase 1
-   intentionally has no tools registered.
+3. **Menu lookup:** ask for the full menu, then for a specific category
+   (e.g. "покажи піци"). Confirm the items/prices match `fake_api.py`.
+4. **Item details:** ask what is in a specific pizza. Confirm the agent
+   calls the item details tool and answers with its description/size.
+5. **Order status:** ask for the status of `ORD-101` or `ORD-102`.
+   Confirm the agent answers with the returned status, items, and total.
+   Then ask about a made-up order id and confirm it reports "not found"
+   without inventing a status.
+6. **Order creation:** order one or more items, providing name, phone,
+   and delivery address when asked. Confirm the agent summarizes the
+   order and asks for confirmation *before* calling the create-order
+   tool, and only creates the order after you confirm.
